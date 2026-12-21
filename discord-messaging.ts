@@ -1,26 +1,26 @@
-import discordWebhookWrapper from 'discord-webhook-wrapper';
-import {EmbedBuilder} from 'discord.js';
-import config from './config';
-
-const webhookClient = discordWebhookWrapper({
-	discordWebhookUrl: config.discordWebhookUrl,
-});
-
 export async function sendNewSignupDiscordMessage(
-	eventId: number,
+	webhookUrl: string,
+	eventUrl: string,
 	eventName: string,
 	numberOfNewSignups: number,
 ) {
-	const embedMessage = new EmbedBuilder()
-		.setTitle('New event signups')
-		.setFields([
+	const embed = {
+		title: 'New event signups',
+		fields: [
 			{name: 'Event', value: eventName},
 			{name: 'New signups', value: numberOfNewSignups.toString()},
 			{
 				name: 'Go to event',
-				value: `[View event here](${config.apiBaseUrl}/${eventId}#contestants)`,
+				value: `[View event here](${eventUrl}#contestants)`,
 			},
-		]);
+		],
+	};
 
-	await webhookClient.send({embeds: [embedMessage]});
+	const response = await fetch(webhookUrl, {
+		method: 'POST',
+		headers: {'Content-Type': 'application/json'},
+		body: JSON.stringify({embeds: [embed]}),
+	});
+	if (!response.ok)
+		throw new Error(`Discord webhook failed: ${response.status}`);
 }

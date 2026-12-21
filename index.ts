@@ -1,57 +1,76 @@
-import config from './config';
+import {Database} from 'bun:sqlite';
+import {parseConfig} from './config';
 import {
-	checkAndCreateTable,
+	createTable,
 	getWatchingEvents,
-	stopDatabaseConnection,
+	previewEventIds,
 	updateEventSignups,
 	watchEvent,
 } from './database';
 import {sendNewSignupDiscordMessage} from './discord-messaging';
-import {getEventSignups} from './eqtiming';
+import {getEventName, getEventSignups} from './eqtiming';
 
-// Ensure database table exists
-await checkAndCreateTable();
-
-// TODO: find a better way to do this
-// Check for command line arguments to start watching an event
-const arguments_ = process.argv.slice(2);
-
-if (arguments_.length > 0 && arguments_[0] !== undefined) {
-	const eventId = Number.parseInt(arguments_[0], 10);
-	const event = await watchEvent(eventId);
-
-	if (event.startedWatching) {
+export async function main(
+	arguments_ = Bun.argv.slice(2),
+	environment: Record<string, string | undefined> = Bun.env,
+	filename = './data.db',
+) {
+	const {eventIds, apiBaseUrl, webhookUrl} = parseConfig(
+		arguments_,
+		environment,
+	);
+	if (!webhookUrl) {
+		const savedIds = (await Bun.file(filename).exists())
+			? previewEventIds(filename)
+			: [];
+		const ids = new Set([...savedIds, ...eventIds]);
 		console.log(
-			`Started watching event ${event.name} (${eventId}) with ${event.signups} signups.`,
+			`Dry run: event IDs to check: ${[...ids].join(', ') || 'none'}`,
 		);
+		return;
+	}
+
+	const database = new Database(filename);
+	try {
+		createTable(database);
+		const savedEvents = getWatchingEvents(database);
+		const savedIds = new Set(savedEvents.map(event => event.eventId));
+		for (const eventId of new Set(eventIds)) {
+			if (savedIds.has(eventId)) continue;
+
+			const name = await getEventName(apiBaseUrl, eventId);
+			const signups = await getEventSignups(apiBaseUrl, eventId);
+			watchEvent(database, {eventId, name, signups});
+			console.log(
+				`Started watching event ${name} (${eventId}) with ${signups} signups.`,
+			);
+		}
+
+		for (const {eventId, name, signups} of savedEvents) {
+			const current = await getEventSignups(apiBaseUrl, eventId);
+			if (current === signups) continue;
+
+			const change = current - signups;
+			console.log(`Event ${name} has ${change} new signups.`);
+			await sendNewSignupDiscordMessage(
+				webhookUrl,
+				`${apiBaseUrl}/${eventId}`,
+				name,
+				change,
+			);
+			updateEventSignups(database, eventId, current);
+		}
+	} finally {
+		database.close();
 	}
 }
 
-// Check watching events in environment variable
-for (const watchingEventId of config.watchingEventIds) {
-	const event = await watchEvent(watchingEventId);
-
-	if (event.startedWatching) {
-		console.log(
-			`Started watching event ${event.name} (${watchingEventId}) with ${event.signups} signups.`,
-		);
+if (import.meta.main) {
+	try {
+		await main();
+	} catch (error) {
+		console.error(error);
+		// eslint-disable-next-line unicorn/no-process-exit
+		process.exit(1);
 	}
 }
-
-const watchingEvents = await getWatchingEvents();
-
-for (const event of watchingEvents) {
-	const newEventSignups = await getEventSignups(event.eventId);
-	if (newEventSignups !== event.signups) {
-		const numberOfNewSignups = newEventSignups - event.signups;
-		console.log(`Event ${event.name} has ${numberOfNewSignups} new signups.`);
-		await updateEventSignups(event.eventId, newEventSignups);
-		await sendNewSignupDiscordMessage(
-			event.eventId,
-			event.name,
-			numberOfNewSignups,
-		);
-	}
-}
-
-await stopDatabaseConnection();
