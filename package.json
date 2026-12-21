@@ -4,15 +4,14 @@
 	"type": "module",
 	"private": true,
 	"scripts": {
+		"start": "bun index.ts",
+		"build:aot": "bun build index.ts --compile --aot --format=esm --compile-autoload-dotenv --outfile=bin/eqtiming-notifier",
+		"test": "bun test",
+		"typecheck": "bun check",
 		"lint": "eslint .",
 		"format:check": "prettier . --check"
 	},
 	"dependencies": {
-		"discord-webhook-wrapper": "^1.0.2",
-		"discord.js": "^14.19.3",
-		"dotenv": "^16.5.0",
-		"knex": "^3.1.0",
-		"sqlite3": "^5.1.7",
 		"zod": "^3.24.4"
 	},
 	"devDependencies": {
@@ -28,5 +27,6 @@
 	},
 	"peerDependencies": {
 		"typescript": "^5"
-	}
+	},
+	"packageManager": "bun@1.5.0"
 }

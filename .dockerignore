@@ -1,0 +1,9 @@
+*
+!package.json
+!bun.lock
+!tsconfig.json
+!config.ts
+!database.ts
+!discord-messaging.ts
+!eqtiming.ts
+!index.ts

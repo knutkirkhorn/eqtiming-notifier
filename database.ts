@@ -1,76 +1,53 @@
-import knex from 'knex';
-import {getEventName, getEventSignups} from './eqtiming';
+import {Database} from 'bun:sqlite';
 
-const databaseConfig = {
-	client: 'sqlite3',
-	connection: {
-		filename: './data.db',
-	},
-	useNullAsDefault: true,
+type WatchingEvent = {
+	eventId: number;
+	name: string;
+	signups: number;
 };
-const knexInstance = knex(databaseConfig);
-const watchingEventsTableName = 'watching_events';
 
-export async function checkAndCreateTable() {
-	// Check if database table exists, if not create it
-	const tableExists = await knexInstance.schema.hasTable(
-		watchingEventsTableName,
-	);
-	if (tableExists) return;
-
-	await knexInstance.schema.createTable(watchingEventsTableName, table => {
-		table.increments('event_id').primary();
-		table.string('name').notNullable();
-		table.integer('signups').notNullable();
-	});
+export function getWatchingEvents(database: Database): WatchingEvent[] {
+	const query =
+		'SELECT event_id AS eventId, name, signups FROM watching_events';
+	return database.query<WatchingEvent, []>(query).all();
 }
 
-export async function watchEvent(eventId: number) {
-	// Check if the event is already being watched
-	const rows = await knexInstance(watchingEventsTableName).where({
-		event_id: eventId,
-	});
-	const isWatchingEvent = rows.length > 0;
-	const [event] = rows;
-
-	if (isWatchingEvent) {
-		console.log(
-			`Event '${event.name}' (${event.event_id}) is already being watched.`,
-		);
-		return {startedWatching: false, name: event.name, signups: event.signups};
+export function previewEventIds(filename: string) {
+	const database = new Database(filename, {readonly: true});
+	try {
+		const table = database
+			.query(
+				"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'watching_events'",
+			)
+			.get();
+		return table ? getWatchingEvents(database).map(event => event.eventId) : [];
+	} finally {
+		database.close();
 	}
-
-	const name = await getEventName(eventId);
-	const signups = await getEventSignups(eventId);
-
-	await knexInstance(watchingEventsTableName).insert({
-		event_id: eventId,
-		name: name,
-		signups: signups,
-	});
-
-	return {startedWatching: true, name, signups};
 }
 
-export async function getWatchingEvents() {
-	const rows = await knexInstance(watchingEventsTableName).select(
-		'event_id',
-		'name',
-		'signups',
+export function createTable(database: Database) {
+	database.run(`CREATE TABLE IF NOT EXISTS watching_events (
+		event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		signups INTEGER NOT NULL
+	)`);
+}
+
+export function watchEvent(database: Database, event: WatchingEvent) {
+	database.run(
+		'INSERT INTO watching_events (event_id, name, signups) VALUES (?, ?, ?)',
+		[event.eventId, event.name, event.signups],
 	);
-	return rows.map(row => ({
-		eventId: row.event_id,
-		name: row.name,
-		signups: row.signups,
-	}));
 }
 
-export async function updateEventSignups(eventId: number, signups: number) {
-	await knexInstance(watchingEventsTableName)
-		.where({event_id: eventId})
-		.update({signups: signups});
-}
-
-export async function stopDatabaseConnection() {
-	await knexInstance.destroy();
+export function updateEventSignups(
+	database: Database,
+	eventId: number,
+	signups: number,
+) {
+	database.run('UPDATE watching_events SET signups = ? WHERE event_id = ?', [
+		signups,
+		eventId,
+	]);
 }
